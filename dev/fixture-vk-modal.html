@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Фикстура: окно плейлиста ВК поверх страницы</title>
+<style>
+  body { margin: 0; font: 14px sans-serif; background: #111; color: #eee; }
+  .page { padding: 20px 40px; }
+  .x1 { display: flex; gap: 12px; align-items: center; height: 60px; }
+  .x2 { width: 48px; height: 48px; background: #444; border-radius: 6px; }
+  .x3 { flex: 1; }
+  .x5 { color: #999; }
+  .x6 { width: 50px; text-align: right; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; justify-content: center; }
+  .modal { width: 820px; margin: 16px 0; background: #222; border-radius: 12px; overflow-y: auto; }
+  .head { height: 280px; background: #6a2a6a; }
+  .player { position: fixed; top: 0; left: 400px; display: flex; gap: 10px; }
+</style>
+</head>
+<body>
+<!-- Структура как в ВК конца 2026: классы бессмысленные, строки без data-audio,
+     окно плейлиста — fixed-слой со своей прокруткой и подгрузкой порциями.
+     Под окном — страница со своими треками («Недавно прослушанные»): их брать НЕЛЬЗЯ. -->
+<div class="player"><span>Сейчас играет · Imperial</span><span>2:35</span></div>
+<div class="page" id="page"></div>
+<div class="overlay" id="overlay">
+  <div class="modal" id="modal">
+    <div class="head">абоба · Плейлист</div>
+    <div>Треки 117</div>
+    <div id="list"></div>
+  </div>
+</div>
+<script>
+  const TOTAL = 117;
+  const rowHtml = (title, artists, dur, explicit) => `
+    <div class="x1">
+      <div class="x2"></div>
+      <div class="x3">
+        <div class="x4"><span>${title}</span>${explicit ? ' <span>E</span>' : ''}</div>
+        <div class="x5">${artists.map((a) => `<a href="#">${a}</a>`).join(', ')}</div>
+      </div>
+      <div class="x6">${dur}</div>
+      <div class="x7"><button aria-label="like"></button><button aria-label="more"></button></div>
+    </div>`;
+
+  // страница под окном
+  document.getElementById('page').innerHTML = '<h3>Недавно прослушанные</h3>' +
+    [0, 1, 2, 3, 4].map((i) => rowHtml(`Фон ${i}`, [`Фоновый ${i}`], `3:0${i}`)).join('');
+
+  // окно: подгрузка по 40 при прокрутке
+  const list = document.getElementById('list');
+  const modal = document.getElementById('modal');
+  let loaded = 0;
+  const load = () => {
+    let html = '';
+    for (let n = 0; n < 40 && loaded < TOTAL; n++, loaded++) {
+      const i = loaded;
+      const artists = i % 4 === 0 ? [`Артист ${i}`, `Гость ${i}`] : [`Артист ${i}`];
+      html += rowHtml(`Трек ${i}`, artists, `${2 + (i % 3)}:${String(10 + (i % 50)).padStart(2, '0')}`, i % 3 === 0);
+    }
+    list.insertAdjacentHTML('beforeend', html);
+  };
+  load();
+  modal.addEventListener('scroll', () => {
+    if (modal.scrollTop + modal.clientHeight > modal.scrollHeight - 150) setTimeout(load, 400);
+  });
+  if (location.search.includes('nomodal')) document.getElementById('overlay').remove();
+</script>
+</body>
+</html>

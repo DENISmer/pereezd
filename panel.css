@@ -93,6 +93,14 @@ a:hover { text-decoration: underline; }
 .btn.ghost { background: transparent; color: var(--muted); }
 .btn.ghost:hover { background: var(--surface); color: var(--text); }
 .btn.danger:hover { color: var(--err); }
+/* Кнопка «Остановить»: заметная, красноватая, но не кричащая */
+.btn.stop {
+  color: #ffd5da; background: rgba(255, 92, 108, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 92, 108, 0.45);
+}
+.btn.stop:hover { color: #fff; background: rgba(255, 92, 108, 0.26); box-shadow: inset 0 0 0 1px rgba(255, 92, 108, 0.75); }
+.stop-icon { width: 10px; height: 10px; border-radius: 2px; background: var(--err); flex: none; animation: stop-pulse 1.6s ease-in-out infinite; }
+@keyframes stop-pulse { 50% { opacity: .45; transform: scale(.85); } }
 .btn.small { padding: 9px 12px; font-size: 13px; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; filter: none; }
 .btn.busy { color: transparent !important; pointer-events: none; }

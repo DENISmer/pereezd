@@ -134,24 +134,32 @@ function renderTracks() {
 
 const VK_STATUS = {
   music: ['', 'Открыта страница с музыкой. Можно собирать.'],
-  vk: ['warn', 'Ты во ВКонтакте. Открой раздел «Музыка» или нужный плейлист.'],
+  modal: ['', 'Открыт плейлист. Можно собирать треки из него.'],
+  vk: ['warn', 'Это не страница музыки. Открой «Музыку» или нужный плейлист — тогда кнопка станет активной.'],
   other: ['off', 'Открой свои аудиозаписи во ВКонтакте — расширение соберёт их прямо со страницы.'],
 };
 
 async function refreshVk() {
   if (state.collecting) return;
   const t = await vk.activeTab().catch(() => null);
-  const kind = vk.pageKind(t?.url || '');
+  let kind = vk.pageKind(t?.url || '');
+  // Окно плейлиста или альбома можно открыть и с другой страницы ВК
+  if (kind === 'vk') {
+    const p = await vk.probe(t.id);
+    if (p?.scope === 'modal' && p.rows > 0) kind = 'modal';
+  }
   state.vkTab = kind === 'other' ? null : t;
   const [dot, text] = VK_STATUS[kind];
   $('#vk-status').innerHTML = `<span class="status-dot ${dot}"></span><span>${text}</span>`;
-  $('#btn-collect').disabled = kind === 'other';
-  $('#btn-open-vk').hidden = kind === 'music';
+  $('#btn-collect').disabled = kind === 'other' || kind === 'vk';
+  $('#btn-open-vk').hidden = kind === 'music' || kind === 'modal';
 }
 
 chrome.tabs.onActivated.addListener(() => refreshVk());
 chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status === 'complete') refreshVk(); });
 chrome.windows?.onFocusChanged?.addListener(() => refreshVk());
+// окно плейлиста в ВК открывается без перезагрузки — перепроверяем, когда возвращаешься в панель
+window.addEventListener('focus', () => refreshVk());
 
 $('#btn-open-vk').addEventListener('click', () => chrome.tabs.create({ url: vkMusicUrl() }));
 
@@ -167,19 +175,31 @@ function setCollecting(on) {
   }
 }
 
+const SCOPE_TEXT = {
+  modal: 'Листаю открытый плейлист и собираю треки. Не закрывай вкладку.',
+  page: 'Листаю страницу и собираю треки. Не закрывай вкладку.',
+};
+
 $('#btn-collect').addEventListener('click', async () => {
   const t = state.vkTab;
   if (!t) { toast('Сначала открой ВКонтакте', 'err'); return; }
   setCollecting(true);
   try {
-    const tracks = await vk.collectTracks(t.id, (n) => tween($('#collect-count'), n, 300));
-    if (!tracks.length) {
-      toast('На странице не нашлось треков. Открой раздел «Музыка» или плейлист и попробуй ещё раз.', 'err');
+    const res = await vk.collectTracks(t.id, ({ count, scope }) => {
+      tween($('#collect-count'), count, 300);
+      if (scope) $('#vk-status').innerHTML = `<span class="status-dot"></span><span>${SCOPE_TEXT[scope]}</span>`;
+    });
+    if (res.reason === 'no-rows') {
+      toast('Не вижу на странице ни одного трека. Открой плейлист или раздел с треками так, чтобы список был виден, и попробуй снова.', 'err');
+    } else if (!res.tracks.length) {
+      toast('Треки не собрались. Похоже, ВК поменял вёрстку — напиши в issues на GitHub.', 'err');
     } else {
-      state.tracks = tracks;
+      state.tracks = res.tracks;
       state.results = [];
-      await local.set({ tracks, results: [] });
-      toast(`Собрано: ${tracksWord(tracks.length)}`, 'ok');
+      await local.set({ tracks: res.tracks, results: [] });
+      const where = res.scope === 'modal' ? ' из открытого плейлиста' : '';
+      const note = res.stopped ? ' (остановлено)' : res.idle ? ' — новые треки перестали появляться, сбор остановлен' : '';
+      toast(`Собрано${where}: ${tracksWord(res.tracks.length)}${note}`, 'ok');
     }
   } catch (e) {
     toast(humanError(e), 'err');

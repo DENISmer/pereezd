@@ -100,10 +100,10 @@ globalThis.chrome = {
         for (const t of SAMPLE) {
           if (stopCollect) break;
           out.push(t);
-          listeners.forEach((f) => f({ type: 'pereezd:progress', count: out.length }));
+          listeners.forEach((f) => f({ type: 'pereezd:progress', count: out.length, scope: 'page' }));
           await sleep(70);
         }
-        return { ok: true, tracks: out };
+        return { ok: true, tracks: out, scope: 'page', stopped: stopCollect };
       }
       return null;
     },
