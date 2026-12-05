@@ -1,0 +1,13 @@
+{
+  "name": "pereezd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome extension: move your VK music to Spotify",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "icons": "python3 scripts/make_icons.py",
+    "pack": "sh scripts/pack.sh"
+  }
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Фикстура: страница аудиозаписей ВК</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; }
+  .audio_row, .new_row { height: 48px; border-bottom: 1px solid #ddd; padding: 4px 12px; }
+  #inner { height: 300px; overflow: auto; border: 2px solid #999; }
+</style>
+</head>
+<body>
+<!-- Для проверки content.js: ?mode=classic — строки с data-audio, подгрузка при прокрутке окна;
+     ?mode=modern — строки без data-audio, внутренний скролл-контейнер и виртуализация. -->
+<div id="root"></div>
+<script>
+  const mode = new URLSearchParams(location.search).get('mode') || 'classic';
+  const TOTAL = 230;
+  const track = (i) => ({ artist: i % 5 === 0 ? `Исполнитель &amp; Друг ${i}` : `Исполнитель ${i}`, title: `Песня №${i}`, dur: 120 + i });
+  const root = document.getElementById('root');
+
+  if (mode === 'classic') {
+    let loaded = 0;
+    const load = () => {
+      for (let n = 0; n < 50 && loaded < TOTAL; n++, loaded++) {
+        const t = track(loaded);
+        const el = document.createElement('div');
+        el.className = 'audio_row';
+        el.setAttribute('data-audio', JSON.stringify([loaded, 1, '', t.title, t.artist, t.dur]));
+        el.innerHTML = `<div class="audio_row__performers">${t.artist}</div><div class="audio_row__title_inner">${t.title}</div>`;
+        root.appendChild(el);
+      }
+    };
+    load();
+    addEventListener('scroll', () => {
+      if (innerHeight + scrollY > document.body.scrollHeight - 200) setTimeout(load, 300);
+    });
+  } else {
+    // виртуальный список: в DOM только видимые строки
+    root.innerHTML = '<div id="inner"><div id="spacer" style="position:relative"></div></div>';
+    const inner = document.getElementById('inner');
+    const spacer = document.getElementById('spacer');
+    spacer.style.height = `${TOTAL * 57}px`;
+    const render = () => {
+      const first = Math.floor(inner.scrollTop / 57);
+      spacer.innerHTML = '';
+      for (let i = first; i < Math.min(TOTAL, first + 8); i++) {
+        const t = track(i);
+        const el = document.createElement('div');
+        el.className = 'new_row';
+        el.setAttribute('data-testid', 'MusicAudioRow');
+        el.style.cssText = `position:absolute;top:${i * 57}px;left:0;right:0`;
+        el.innerHTML = `<span data-testid="audio_title">${t.title}</span> · <span data-testid="audio_artist">${t.artist.replace('&amp;', '&')}</span> <span class="duration">${Math.floor(t.dur / 60)}:${String(t.dur % 60).padStart(2, '0')}</span>`;
+        spacer.appendChild(el);
+      }
+    };
+    inner.addEventListener('scroll', render);
+    render();
+  }
+</script>
+</body>
+</html>

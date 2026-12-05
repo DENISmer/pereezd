@@ -1,0 +1,8 @@
+dist/
+node_modules/
+.DS_Store
+
+# личные настройки разработчика
+.env
+.env.*
+!.env.example
