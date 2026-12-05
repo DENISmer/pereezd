@@ -10,9 +10,14 @@
   <div class="bg" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div></div>
 
   <header class="top">
-    <div class="brand">
-      <img src="icons/icon48.png" alt="">
-      <div><span>Переезд</span><small>VK → Spotify</small></div>
+    <div class="top-left">
+      <button class="icon-btn back" id="btn-top-back" title="На главную" aria-label="На главную" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="brand">
+        <img src="icons/icon48.png" alt="">
+        <div><span>Переезд</span><small>VK → Spotify</small></div>
+      </div>
     </div>
     <button class="icon-btn" id="btn-settings" title="Настройки" aria-label="Настройки" hidden>
       <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.4-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4L10.6 6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.4 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.7h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
@@ -22,8 +27,8 @@
   <main>
     <!-- 1. Онбординг: свой Client ID -->
     <section class="screen" data-screen="setup">
-      <h1>Подключим Spotify</h1>
-      <p class="lead">Это нужно один раз и займёт пару минут. Расширение работает на твоём собственном ключе Spotify: без серверов и без общих лимитов.</p>
+      <h1 id="setup-title">Подключим Spotify</h1>
+      <p class="lead" id="setup-lead">Это нужно один раз и займёт пару минут. Расширение работает на твоём собственном ключе Spotify: без серверов и без общих лимитов.</p>
       <ol class="steps">
         <li>Открой <a data-link="dashboard" target="_blank" rel="noopener">Spotify for Developers</a> и войди своим аккаунтом Spotify.</li>
         <li>Нажми <b>Create app</b>. Название и описание любые, например «Переезд».</li>
@@ -38,6 +43,9 @@
         <span class="field-check" aria-hidden="true"></span>
       </label>
       <p class="hint" id="client-hint"></p>
+      <label class="field name-field">
+        <input id="app-name" maxlength="40" placeholder="Название, например «Переезд 2» (необязательно)" autocomplete="off">
+      </label>
       <button class="btn primary" id="btn-save-client" disabled>Сохранить и войти в Spotify</button>
       <button class="btn ghost" id="btn-skip">Пока без Spotify: только выгрузить список</button>
       <details class="faq">
@@ -76,7 +84,9 @@
           <button class="btn small" id="btn-copy-list">Скопировать списком</button>
           <button class="btn small" id="btn-csv">Скачать CSV</button>
         </div>
+        <button class="btn ghost danger small" id="btn-clear-home">Очистить список и собрать заново</button>
       </div>
+      <p class="donate-hint home-foot" id="home-donate" hidden>Бесплатно и без рекламы · <a data-link="donate" target="_blank" rel="noopener">Поддержать проект</a></p>
     </section>
 
     <!-- 3. Поиск / добавление -->
@@ -101,6 +111,7 @@
       </div>
       <p class="now" id="progress-now"></p>
       <button class="btn stop" id="btn-stop-match"><span class="stop-icon" aria-hidden="true"></span>Остановить</button>
+      <p class="donate-hint" id="progress-donate" hidden>Пока ищем: «Переезд» делается в свободное время и без рекламы. <a data-link="donate" target="_blank" rel="noopener">Поддержать</a></p>
     </section>
 
     <!-- 4. Проверка -->
@@ -140,32 +151,47 @@
       <a class="btn primary" id="btn-open-spotify" target="_blank" rel="noopener">Открыть в Spotify</a>
       <button class="btn" id="btn-export-miss">Скачать ненайденные (CSV)</button>
       <div class="donate card" data-donate>
-        <p id="donate-text">«Переезд» бесплатный и без рекламы. Если он сэкономил тебе время — можно поддержать автора.</p>
-        <a class="btn donate-btn" data-link="donate" target="_blank" rel="noopener">☕ Поддержать проект</a>
+        <div id="donate-ask">
+          <div class="donate-stat" id="donate-stat"><span class="donate-value" id="donate-saved"></span><span class="donate-label">сэкономлено</span></div>
+          <p id="donate-text">«Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.</p>
+          <a class="btn donate-btn" data-link="donate" target="_blank" rel="noopener">Поддержать на Boosty</a>
+          <p class="donate-note">Разово, любой суммой, без подписки</p>
+        </div>
+        <div class="donate-thanks" id="donate-thanks" hidden>
+          <p><b>Спасибо за поддержку.</b> Это помогает развивать «Переезд».</p>
+        </div>
       </div>
       <button class="btn ghost" id="btn-done-home">На главную</button>
+    </section>
+
+    <!-- Spotify-приложения (Client ID) -->
+    <section class="screen" data-screen="apps">
+      <h1>Spotify-приложения</h1>
+      <p class="lead">Приложение — это твой ключ доступа к Spotify. Аккаунт и музыка от смены приложения не меняются. Удобно, если одно приложение перестало работать или ты удалил его на developer.spotify.com.</p>
+      <ul class="apps" id="apps-list"></ul>
+      <button class="btn primary" id="btn-add-app">+ Добавить приложение</button>
+      <div class="card">
+        <p class="hint">Redirect URI — один и тот же для всех приложений:</p>
+        <div class="copy-field"><code id="redirect-uri-2"></code><button class="copy" data-copy="#redirect-uri-2">Копировать</button></div>
+        <a class="btn ghost small" data-link="dashboard" target="_blank" rel="noopener">Открыть Spotify for Developers ↗</a>
+      </div>
+      <button class="btn ghost" id="btn-apps-back">← Назад</button>
     </section>
 
     <!-- 6. Настройки -->
     <section class="screen" data-screen="settings">
       <h1>Настройки</h1>
       <div class="card">
-        <h2>Spotify Client ID</h2>
-        <label class="field" id="set-client-field">
-          <input id="set-client-id" spellcheck="false" autocomplete="off" placeholder="32 символа">
-          <span class="field-check" aria-hidden="true"></span>
-        </label>
-        <p class="hint">Redirect URI для настроек приложения на developer.spotify.com:</p>
-        <div class="copy-field"><code id="redirect-uri-2"></code><button class="copy" data-copy="#redirect-uri-2">Копировать</button></div>
-        <button class="btn" id="btn-save-settings">Сохранить</button>
-        <button class="btn ghost" id="btn-show-guide">Открыть пошаговую инструкцию</button>
+        <h2>Spotify</h2>
+        <p class="muted small set-summary" id="set-app-summary"></p>
+        <button class="btn" id="btn-open-apps">Spotify-приложения</button>
+        <button class="btn ghost" id="btn-logout">Выйти из аккаунта Spotify</button>
       </div>
       <div class="card">
         <h2>Данные</h2>
-        <button class="btn" id="btn-logout">Выйти из Spotify</button>
         <button class="btn ghost danger" id="btn-clear">Очистить собранные треки</button>
       </div>
-      <a class="btn ghost donate-link" data-link="donate" data-donate target="_blank" rel="noopener">☕ Поддержать проект</a>
+      <a class="btn ghost donate-link" data-link="donate" data-donate target="_blank" rel="noopener">Поддержать проект</a>
       <p class="muted small center">Всё хранится только в этом браузере. Расширение не связано с VK и Spotify и не скачивает музыку.</p>
       <button class="btn ghost" id="btn-settings-back">← Назад</button>
     </section>

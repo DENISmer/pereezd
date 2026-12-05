@@ -15,6 +15,8 @@ export function show(name) {
     if (on) [...s.children].forEach((c, i) => c.style.setProperty('--d', i));
   }
   $('#btn-settings').hidden = name !== 'home';
+  // «Назад» сверху — там, откуда есть куда вернуться (не во время поиска)
+  $('#btn-top-back').hidden = !['review', 'done', 'settings', 'apps'].includes(name);
   window.scrollTo({ top: 0 });
 }
 

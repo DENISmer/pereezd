@@ -4,12 +4,12 @@ import * as sp from './lib/spotify.js';
 import * as vk from './lib/vk.js';
 import { matchAll, addToSpotify } from './lib/transfer.js';
 import { SPOTIFY, TRANSFER, DONATE, spotifyLinks, vkMusicUrl } from './lib/config.js';
-import { plural, tracksWord, today, toCSV, toPlainList, sleep } from './lib/util.js';
+import { plural, tracksWord, today, toCSV, toPlainList, sleep, savedTime } from './lib/util.js';
 import {
   $, $$, esc, show, toast, tween, resetNumber, pop, setBusy, shake,
   confetti, download, setRing, resetRing,
 } from './ui/dom.js';
-import { humanError } from './ui/errors.js';
+import { humanError, untilText } from './ui/errors.js';
 
 // Открыли panel.html просто в браузере (без расширения)? Включаем демо-режим.
 if (!globalThis.chrome?.storage) await import('./dev/mock.js');
@@ -19,7 +19,11 @@ const CLIENT_RE = /^[0-9a-f]{32}$/i;
 const LINKS = { dashboard: SPOTIFY.dashboardUrl, donate: DONATE.url };
 
 const state = {
-  clientId: null,
+  clientId: null, // активное Spotify-приложение
+  apps: [],       // [{ id, name }] — все добавленные приложения
+  lockUntil: 0,
+  transfers: 0,   // сколько раз успешно переносили — тихая ссылка на донат появляется после первого
+  donatedAt: 0,   // когда нажимали «Поддержать» — потом благодарим, а не просим   // до какого времени Spotify ограничил поиск (на аккаунт, не на приложение)
   user: null,
   tracks: [],
   results: [],
@@ -48,12 +52,14 @@ $('#client-id').addEventListener('input', (e) => {
 });
 
 $('#btn-save-client').addEventListener('click', async (e) => {
-  const id = $('#client-id').value.trim();
+  const id = $('#client-id').value.trim().toLowerCase();
   if (!CLIENT_RE.test(id)) { shake($('#client-field')); return; }
-  await local.set({ clientId: id, exportOnly: false });
-  state.clientId = id;
-  sp.configure(id);
-  await connect(e.currentTarget);
+  const typed = $('#app-name').value.trim();
+  const known = state.apps.find((a) => a.id === id);
+  if (known) { if (typed) known.name = typed; }
+  else state.apps.push({ id, name: typed || `Приложение ${state.apps.length + 1}` });
+  await saveApps();
+  await activateApp(id, e.currentTarget);
 });
 
 $('#btn-skip').addEventListener('click', async () => {
@@ -79,10 +85,12 @@ async function connect(btn) {
   try {
     await sp.login();
     state.user = await sp.me();
-    toast(`Spotify подключён${state.user?.display_name ? `: ${state.user.display_name}` : ''}`, 'ok');
+    toast(`Spotify подключён через «${appName(state.clientId)}»`, 'ok');
     goHome();
+    return true;
   } catch (err) {
     toast(humanError(err), 'err');
+    return false;
   } finally {
     setBusy(btn, false);
   }
@@ -90,7 +98,34 @@ async function connect(btn) {
 
 // ================= главный экран =================
 
+// ================= донаты =================
+// Просим только после пользы (перенос завершён) и тихо — там, где человек и так ждёт.
+// Никогда: на онбординге, при ошибках и ограничениях Spotify. После нажатия — благодарим.
+
+const DONATE_QUIET_DAYS = 60;
+const recentlyDonated = () => Date.now() - state.donatedAt < DONATE_QUIET_DAYS * 86_400_000;
+
+function renderDonate(screen) {
+  if (!DONATE.url) return;
+  if (screen === 'home') $('#home-donate').hidden = state.transfers === 0;
+  if (screen === 'done') {
+    $('#donate-ask').hidden = recentlyDonated();
+    $('#donate-thanks').hidden = !recentlyDonated();
+  }
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('a[data-link="donate"]')) return;
+  state.donatedAt = Date.now();
+  local.set({ donatedAt: state.donatedAt });
+  // на экране «Готово» сразу меняем просьбу на «спасибо»
+  if ($('.screen.active')?.dataset.screen === 'done') {
+    setTimeout(() => { renderDonate('done'); pop($('#donate-thanks')); }, 400);
+  }
+});
+
 function goHome() {
+  renderDonate('home');
   renderAccount();
   renderTracks();
   refreshVk();
@@ -102,15 +137,25 @@ function renderAccount() {
   if (state.user) {
     const img = state.user.images?.[0]?.url;
     const name = state.user.display_name || state.user.id || 'Spotify';
+    const left = lockLeft();
+    const app = esc(appName(state.clientId));
+    const sub = left
+      ? `<small class="err"><span class="status-dot err"></span><span>Поиск ограничен Spotify ${untilText(left)}</span></small>`
+      : `<small><span class="status-dot"></span><span>Подключён · «${app}»</span></small>`;
     acc.innerHTML = `
       <div class="avatar">${img ? `<img src="${esc(img)}" alt="">` : esc(name[0]?.toUpperCase())}</div>
-      <div class="acc-main"><b>${esc(name)}</b><small><span class="status-dot"></span>Spotify подключён</small></div>`;
+      <div class="acc-main"><b>${esc(name)}</b>${sub}</div>
+      <button class="btn small ghost" id="btn-acc-apps">Сменить</button>`;
+    $('#btn-acc-apps').addEventListener('click', openApps);
   } else {
+    const sub = state.clientId
+      ? `Приложение «${esc(appName(state.clientId))}» · нужно войти`
+      : 'Собрать и выгрузить список можно и без него';
     acc.innerHTML = `
       <div class="avatar ghost">♪</div>
-      <div class="acc-main"><b>Spotify не подключён</b><small>Собрать и выгрузить список можно и без него</small></div>
+      <div class="acc-main"><b>Spotify не подключён</b><small><span>${sub}</span></small></div>
       <button class="btn small primary" id="btn-connect">Подключить</button>`;
-    $('#btn-connect').addEventListener('click', (e) => (state.clientId ? connect(e.currentTarget) : show('setup')));
+    $('#btn-connect').addEventListener('click', (e) => (state.clientId ? connect(e.currentTarget) : openSetup()));
   }
 }
 
@@ -222,9 +267,15 @@ $('#btn-last-result').addEventListener('click', () => { renderReview(); show('re
 
 $('#btn-match').addEventListener('click', async (e) => {
   if (!state.user) {
-    if (!state.clientId) { show('setup'); return; }
+    if (!state.clientId) { openSetup(); return; }
     await connect(e.currentTarget);
     if (!state.user) return;
+  }
+  // Spotify уже сказал ждать — не дёргаем его зря, лимит от этого только дольше
+  const left = lockLeft();
+  if (left) {
+    toast(humanError({ message: 'RATE_LIMITED', retryAfter: left }), 'err');
+    return;
   }
   runMatch();
 });
@@ -236,6 +287,8 @@ function resetProgress(title, withStats) {
   $('#progress-stats').hidden = !withStats;
   $('#btn-stop-match').hidden = !withStats;
   $('#progress-now').textContent = '';
+  // долгий поиск — ненавязчивая строчка внизу; при добавлении и после доната не показываем
+  $('#progress-donate').hidden = !DONATE.url || !withStats || state.tracks.length < 50 || recentlyDonated();
   for (const k of ['ok', 'unsure', 'miss']) resetNumber($(`#st-${k}`));
   resetRing();
 }
@@ -245,21 +298,48 @@ async function runMatch() {
   resetProgress('Ищем в Spotify', true);
   show('progress');
 
+  const now = $('#progress-now');
+  let current = null;
+  let waiting = false;
+  const showCurrent = () => {
+    if (!current || waiting || state.stop) return;
+    now.innerHTML = `<b>${esc(current.artist)}</b> — ${esc(current.title)}`;
+  };
+  setRing(0, state.tracks.length);
+  sp.setWaitHandler((sec) => {
+    waiting = sec > 0;
+    if (waiting) now.textContent = `Spotify просит подождать ${sec} сек…`;
+    else showCurrent();
+  });
+
   let outcome;
   try {
     outcome = await matchAll(state.tracks, {
       shouldStop: () => state.stop,
-      onItem: ({ track, result, counts, done, total }) => {
-        $('#progress-now').innerHTML = `<b>${esc(track.artist)}</b> — ${esc(track.title)}`;
+      onStart: (track) => { current = track; showCurrent(); },
+      onItem: ({ result, counts, done, total }) => {
         setRing(done, total);
         tween($(`#st-${result.status}`), counts[result.status], 250);
       },
     });
-  } catch (fatal) {
-    toast(humanError(fatal), 'err');
+  } finally {
+    sp.setWaitHandler(null);
+  }
+
+  const { fatal } = outcome;
+  if (fatal) {
+    const partial = fatal.status === 429 && outcome.results.length;
+    toast(humanError(fatal) + (partial ? ' Уже найденное сохранено.' : ''), 'err');
+    if (fatal.status === 429 && fatal.retryAfter) {
+      state.lockUntil = Date.now() + fatal.retryAfter * 1000;
+      await local.set({ spotifyLockUntil: state.lockUntil });
+    }
     if (fatal.status === 401) state.user = null;
-    goHome();
-    return;
+    // лимит Spotify: найденное не теряем, показываем на проверке
+    if (!partial) {
+      goHome();
+      return;
+    }
   }
 
   state.results = outcome.results;
@@ -391,7 +471,14 @@ $('#btn-add').addEventListener('click', async () => {
     $('#done-text').innerHTML = `<b>${tracksWord(added)}</b> теперь ${where}.` +
       (missed ? ` Не перенесено: ${missed}. Их можно скачать списком и поискать вручную.` : ' Перенесено всё!');
     $('#btn-export-miss').hidden = !missed;
-    $('#donate-text').innerHTML = `Перенесено <b>${tracksWord(added)}</b>. «Переезд» бесплатный и без рекламы — если он сэкономил тебе время, можно поддержать автора на ${esc(DONATE.service)}.`;
+    state.transfers++;
+    local.set({ transfers: state.transfers });
+    $('#donate-stat').hidden = added < 20;
+    $('#donate-saved').textContent = savedTime(added);
+    $('#donate-text').innerHTML = added >= 20
+      ? `Примерно столько ушло бы на перенос ${tracksWord(added)} вручную. «Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.`
+      : '«Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.';
+    renderDonate('done');
     $('#btn-open-spotify').href = url;
     await sleep(350);
     show('done');
@@ -410,42 +497,133 @@ $('#btn-done-home').addEventListener('click', goHome);
 // ================= настройки =================
 
 $('#btn-settings').addEventListener('click', () => {
-  $('#set-client-id').value = state.clientId || '';
-  validateField($('#set-client-id'), $('#set-client-field'));
+  $('#set-app-summary').textContent = state.clientId
+    ? `Сейчас: «${appName(state.clientId)}» (…${state.clientId.slice(-4)}). Всего приложений: ${state.apps.length}.`
+    : 'Приложение ещё не добавлено.';
   show('settings');
 });
-$('#set-client-id').addEventListener('input', (e) => validateField(e.target, $('#set-client-field')));
-$('#btn-save-settings').addEventListener('click', async () => {
-  const id = $('#set-client-id').value.trim();
-  if (!CLIENT_RE.test(id)) { toast('Client ID — это 32 символа из цифр и букв a–f', 'err'); return; }
+$('#btn-open-apps').addEventListener('click', openApps);
+
+// ================= Spotify-приложения =================
+// Каждое приложение — свой Client ID со своими лимитами. Аккаунт Spotify один,
+// но вход выдаётся конкретному приложению: при смене входим заново.
+
+function appName(id) {
+  return state.apps.find((a) => a.id === id)?.name || (id ? `…${id.slice(-4)}` : '');
+}
+
+function lockLeft() {
+  return state.lockUntil > Date.now() ? Math.ceil((state.lockUntil - Date.now()) / 1000) : 0;
+}
+
+async function saveApps() {
+  await local.set({ apps: state.apps });
+}
+
+async function activateApp(id, btn) {
   if (id !== state.clientId) {
-    await sp.logout();
+    await sp.logout(); // вход старого приложения новому не подходит
     state.user = null;
   }
   state.clientId = id;
   sp.configure(id);
   await local.set({ clientId: id, exportOnly: false });
-  toast('Сохранено', 'ok');
-  goHome();
-});
-$('#btn-show-guide').addEventListener('click', () => {
-  $('#client-id').value = state.clientId || '';
-  $('#btn-save-client').disabled = !validateField($('#client-id'), $('#client-field'), $('#client-hint'));
+  if (state.user) { goHome(); return; }
+  const ok = await connect(btn);
+  if (!ok && $('.screen.active')?.dataset.screen === 'apps') renderApps();
+}
+
+function openSetup() {
+  const adding = state.apps.length > 0;
+  $('#setup-title').textContent = adding ? 'Новое Spotify-приложение' : 'Подключим Spotify';
+  $('#setup-lead').textContent = adding
+    ? 'Создай ещё одно приложение — у него свои лимиты. Аккаунт Spotify тот же, Redirect URI тоже.'
+    : 'Это нужно один раз и займёт пару минут. Расширение работает на твоём собственном ключе Spotify: без серверов и без общих лимитов.';
+  $('#btn-skip').hidden = adding;
+  $('#client-id').value = '';
+  $('#app-name').value = '';
+  $('#app-name').placeholder = `Название, например «Переезд ${state.apps.length + 1}» (необязательно)`;
+  validateField($('#client-id'), $('#client-field'), $('#client-hint'));
+  $('#btn-save-client').disabled = true;
   show('setup');
+  $('#btn-top-back').hidden = !adding;
+}
+
+function renderApps() {
+  const list = $('#apps-list');
+  list.innerHTML = state.apps.map((a) => {
+    const active = a.id === state.clientId;
+    const status = active && state.user ? '<span class="ok">вход выполнен</span>' : active ? 'нужно войти' : 'готово к работе';
+    const action = active
+      ? (state.user ? '<span class="app-badge">Активно</span>' : `<button class="btn small primary" data-use="${a.id}">Войти</button>`)
+      : `<button class="btn small" data-use="${a.id}">Включить</button>`;
+    return `<li class="app${active ? ' active' : ''}">
+      <div class="app-main"><b>${esc(a.name)}</b><small>…${a.id.slice(-4)} · ${status}</small></div>
+      ${action}
+      ${active ? '' : `<button class="app-del" data-del="${a.id}" title="Удалить" aria-label="Удалить">✕</button>`}
+    </li>`;
+  }).join('') || '<li class="muted small">Пока нет ни одного приложения.</li>';
+}
+
+function openApps() {
+  renderApps();
+  show('apps');
+}
+
+$('#apps-list').addEventListener('click', async (e) => {
+  const use = e.target.closest('[data-use]');
+  if (use) { await activateApp(use.dataset.use, use); return; }
+  const del = e.target.closest('[data-del]');
+  if (!del) return;
+  // удаляем вторым нажатием
+  if (!del.classList.contains('confirm')) {
+    del.classList.add('confirm');
+    del.textContent = 'Удалить?';
+    setTimeout(() => { del.classList.remove('confirm'); del.textContent = '✕'; }, 3000);
+    return;
+  }
+  state.apps = state.apps.filter((a) => a.id !== del.dataset.del);
+  await saveApps();
+  toast('Приложение удалено из списка');
+  renderApps();
 });
+$('#btn-add-app').addEventListener('click', openSetup);
+$('#btn-apps-back').addEventListener('click', goHome);
+
 $('#btn-logout').addEventListener('click', async () => {
   await sp.logout();
   state.user = null;
   toast('Ты вышел из Spotify');
   goHome();
 });
-$('#btn-clear').addEventListener('click', async () => {
+async function clearTracks() {
   state.tracks = [];
   state.results = [];
   await local.remove(['tracks', 'results']);
-  toast('Собранные треки удалены');
+  toast('Список очищен — открой нужную страницу и собери заново');
   goHome();
+}
+$('#btn-clear').addEventListener('click', clearTracks);
+
+// На главной — с подтверждением вторым нажатием, чтобы не стереть случайно
+let clearConfirmTimer;
+$('#btn-clear-home').addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  if (btn.classList.contains('confirm')) {
+    clearTimeout(clearConfirmTimer);
+    btn.classList.remove('confirm');
+    btn.textContent = 'Очистить список и собрать заново';
+    clearTracks();
+    return;
+  }
+  btn.classList.add('confirm');
+  btn.textContent = 'Точно очистить? Нажми ещё раз';
+  clearConfirmTimer = setTimeout(() => {
+    btn.classList.remove('confirm');
+    btn.textContent = 'Очистить список и собрать заново';
+  }, 3000);
 });
+$('#btn-top-back').addEventListener('click', goHome);
 $('#btn-settings-back').addEventListener('click', () => show('home'));
 
 // ================= старт =================
@@ -453,17 +631,30 @@ $('#btn-settings-back').addEventListener('click', () => show('home'));
 async function init() {
   for (const a of $$('[data-link]')) a.href = LINKS[a.dataset.link];
   for (const el of $$('[data-donate]')) el.hidden = !DONATE.url;
+  for (const b of $$('.donate-btn')) b.textContent = `Поддержать на ${DONATE.service}`;
   const uri = sp.redirectUri();
   $('#redirect-uri').textContent = uri;
   $('#redirect-uri-2').textContent = uri;
 
-  const saved = await local.get(['clientId', 'tracks', 'results', 'exportOnly']);
+  local.remove(['rateLimit', 'spotifyLock']); // старые записи блокировки могли быть приписаны не тому приложению
+  const saved = await local.get(['clientId', 'apps', 'spotifyLocks', 'spotifyLockUntil', 'tracks', 'results', 'exportOnly', 'transfers', 'donatedAt']);
+  state.transfers = saved.transfers || 0;
+  state.donatedAt = saved.donatedAt || 0;
   state.clientId = saved.clientId || null;
+  state.apps = saved.apps || [];
+  // раньше лимиты хранились по приложениям — берём самый поздний
+  state.lockUntil = Math.max(saved.spotifyLockUntil || 0, ...Object.values(saved.spotifyLocks || {}));
+  if (saved.spotifyLocks) { local.remove('spotifyLocks'); local.set({ spotifyLockUntil: state.lockUntil }); }
+  // версия до списка приложений: был один Client ID
+  if (state.clientId && !state.apps.some((a) => a.id === state.clientId)) {
+    state.apps.push({ id: state.clientId, name: `Приложение ${state.apps.length + 1}` });
+    await saveApps();
+  }
   state.tracks = saved.tracks || [];
   state.results = saved.results || [];
   sp.configure(state.clientId);
 
-  if (!state.clientId && !saved.exportOnly) { show('setup'); return; }
+  if (!state.clientId && !saved.exportOnly) { openSetup(); return; }
   if (state.clientId && await sp.isLoggedIn()) {
     try { state.user = await sp.me(); } catch { state.user = null; }
   }

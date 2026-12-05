@@ -32,7 +32,7 @@ body { min-height: 100vh; overflow-x: hidden; }
 .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .blob {
   position: absolute; width: 340px; height: 340px; border-radius: 50%;
-  filter: blur(90px); opacity: 0.22;
+  filter: blur(90px); opacity: 0.12;
   animation: float 18s ease-in-out infinite alternate;
 }
 .b1 { background: var(--vk); top: -140px; left: -120px; }
@@ -42,7 +42,7 @@ body { min-height: 100vh; overflow-x: hidden; }
 /* ---------- шапка ---------- */
 .top { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 4px; }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand img { width: 30px; height: 30px; border-radius: 9px; box-shadow: 0 6px 20px -6px rgba(30, 215, 96, 0.6); }
+.brand img { width: 30px; height: 30px; border-radius: 9px; }
 .brand span { display: block; font-weight: 750; font-size: 16px; letter-spacing: -0.01em; }
 .brand small { display: block; color: var(--muted); font-size: 11.5px; margin-top: -1px; }
 .icon-btn {
@@ -51,6 +51,8 @@ body { min-height: 100vh; overflow-x: hidden; }
   transition: color .2s, background .2s, transform .4s var(--ease);
 }
 .icon-btn:hover { color: var(--text); background: var(--surface-2); transform: rotate(60deg); }
+.top-left { display: flex; align-items: center; gap: 10px; }
+.icon-btn.back:hover { transform: translateX(-2px); }
 
 main { padding: 6px 18px 32px; }
 
@@ -85,14 +87,14 @@ a:hover { text-decoration: underline; }
 .btn:active { transform: scale(0.97); }
 .btn.primary {
   color: var(--ink); background: var(--grad); background-size: 200% 200%;
-  box-shadow: 0 10px 28px -10px rgba(30, 215, 96, 0.55);
   animation: shine 7s ease infinite;
 }
-.btn.primary:hover { box-shadow: 0 12px 34px -8px rgba(30, 215, 96, 0.75); filter: brightness(1.05); }
+.btn.primary:hover { filter: brightness(1.06); }
 @keyframes shine { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
 .btn.ghost { background: transparent; color: var(--muted); }
 .btn.ghost:hover { background: var(--surface); color: var(--text); }
 .btn.danger:hover { color: var(--err); }
+.btn.danger.confirm { color: var(--err); border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); }
 /* Кнопка «Остановить»: заметная, красноватая, но не кричащая */
 .btn.stop {
   color: #ffd5da; background: rgba(255, 92, 108, 0.14);
@@ -123,7 +125,7 @@ a:hover { text-decoration: underline; }
 .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .num {
   width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center;
-  background: var(--grad); color: var(--ink); font-weight: 800; font-size: 12px;
+  background: var(--surface-2); color: var(--text); font-weight: 700; font-size: 12px;
 }
 
 /* ---------- онбординг ---------- */
@@ -196,6 +198,37 @@ a:hover { text-decoration: underline; }
 }
 .status-dot.warn { background: var(--warn); animation: none; }
 .status-dot.off { background: var(--muted); animation: none; }
+.status-dot.err { background: var(--err); animation: none; }
+.acc-main small.err { color: var(--err); }
+.acc-main small span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-main small.err { align-items: flex-start; }
+.acc-main small.err .status-dot { margin-top: 4px; }
+.acc-main small.err span:last-child { white-space: normal; }
+
+/* ---------- Spotify-приложения ---------- */
+.name-field { margin-top: 8px; }
+.name-field input { font-family: inherit; }
+.set-summary { margin: 4px 0 10px; }
+.apps { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.app {
+  display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  transition: border-color .25s, background .25s;
+}
+.app.active { border-color: rgba(30, 215, 96, 0.55); background: rgba(30, 215, 96, 0.06); }
+.app-main { flex: 1; min-width: 0; }
+.app-main b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-main small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.app-main small .err { color: var(--err); }
+.app-main small .ok { color: var(--sp); }
+.app .btn { width: auto; margin: 0; flex: none; }
+.app-badge { flex: none; font-size: 11.5px; font-weight: 700; color: var(--ink); background: var(--sp); border-radius: 20px; padding: 3px 9px; }
+.app-del {
+  flex: none; width: 30px; height: 30px; border-radius: 9px; border: 1px solid transparent; background: transparent;
+  color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; transition: color .2s, background .2s, border-color .2s;
+}
+.app-del:hover { color: var(--err); background: var(--surface-2); }
+.app-del.confirm { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); width: auto; padding: 0 9px; font-size: 12px; font-weight: 650; }
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 rgba(30, 215, 96, 0.55); }
   70% { box-shadow: 0 0 0 8px rgba(30, 215, 96, 0); }
@@ -207,8 +240,7 @@ a:hover { text-decoration: underline; }
 .counter { text-align: center; padding: 14px 0 2px; }
 .counter .big {
   display: block; font-size: 48px; font-weight: 850; letter-spacing: -0.03em; line-height: 1.05;
-  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
-  font-variant-numeric: tabular-nums;
+  color: var(--text); font-variant-numeric: tabular-nums;
 }
 .eq { display: flex; gap: 3px; justify-content: center; height: 18px; align-items: flex-end; margin-top: 8px; }
 .eq i { width: 4px; border-radius: 2px; background: var(--grad); animation: eq 1s ease-in-out infinite; }
@@ -304,13 +336,24 @@ a:hover { text-decoration: underline; }
 .toggle input:checked + .switch::after { transform: translateX(14px); background: var(--ink); }
 
 /* ---------- донат ---------- */
-.donate { text-align: center; margin-top: 18px; padding: 14px 16px 6px; border-color: rgba(241, 95, 44, 0.3);
-  background: linear-gradient(160deg, rgba(241, 95, 44, 0.1), rgba(255, 255, 255, 0.03)); }
-.donate p { margin: 0; color: var(--muted); font-size: 13px; }
-.donate p b { color: var(--text); }
-.btn.donate-btn { color: #ffe3d6; background: rgba(241, 95, 44, 0.22); box-shadow: inset 0 0 0 1px rgba(241, 95, 44, 0.5); }
-.btn.donate-btn:hover { color: #fff; background: rgba(241, 95, 44, 0.36); }
-.btn.donate-link:hover { color: #ffb08f; }
+/* В тон остальным карточкам: без своего цвета, эмодзи и градиентов */
+.donate { margin-top: 18px; padding: 16px; }
+.donate p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.donate-stat { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.donate-value { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.donate-label { color: var(--muted); font-size: 13px; }
+.btn.donate-btn { margin-top: 14px; }
+.donate .donate-note { font-size: 12px; margin-top: 8px; text-align: center; }
+.donate-thanks p b { color: var(--text); font-weight: 650; }
+.btn.donate-link:hover { color: var(--text); }
+/* тихие ссылки: на главной и во время ожидания */
+.donate-hint { text-align: center; color: var(--muted); font-size: 12px; margin: 16px 8px 0; line-height: 1.5; }
+.donate-hint a {
+  color: var(--text); text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.25);
+  text-underline-offset: 3px; white-space: nowrap; cursor: pointer; transition: text-decoration-color .2s;
+}
+.donate-hint a:hover { text-decoration-color: currentColor; }
+.home-foot { margin-top: 22px; }
 
 /* ---------- готово ---------- */
 .check-anim { width: 96px; height: 96px; margin: 26px auto 4px; }
