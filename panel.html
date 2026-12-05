@@ -30,7 +30,7 @@
       <h1 id="setup-title">Подключим Spotify</h1>
       <p class="lead" id="setup-lead">Это нужно один раз и займёт пару минут. Расширение работает на твоём собственном ключе Spotify: без серверов и без общих лимитов.</p>
       <ol class="steps">
-        <li>Открой <a data-link="dashboard" target="_blank" rel="noopener">Spotify for Developers</a> и войди своим аккаунтом Spotify.</li>
+        <li>Открой <a data-link="dashboard" target="_blank" rel="noopener">Spotify for Developers</a> и войди своим аккаунтом Spotify. Нужен Premium: без него Spotify не запускает приложения разработчиков.</li>
         <li>Нажми <b>Create app</b>. Название и описание любые, например «Переезд».</li>
         <li>В поле <b>Redirect URIs</b> вставь этот адрес и нажми <b>Add</b>:
           <div class="copy-field"><code id="redirect-uri"></code><button class="copy" data-copy="#redirect-uri">Копировать</button></div>
@@ -53,8 +53,8 @@
         <p>Spotify пускает приложения в режиме разработки лишь к нескольким пользователям. С собственным Client ID ты сам себе владелец и не зависишь от чужого лимита. Ключ хранится только в этом браузере.</p>
       </details>
       <details class="faq">
-        <summary>Spotify пишет, что аккаунт не зарегистрирован</summary>
-        <p>Открой своё приложение на developer.spotify.com → <b>User Management</b> и добавь туда email своего аккаунта Spotify. Также Spotify может требовать Premium у владельца приложения в режиме разработки.</p>
+        <summary>Spotify не пускает или пишет, что аккаунт не зарегистрирован</summary>
+        <p>Открой своё приложение на developer.spotify.com → <b>User Management</b> и добавь туда email своего аккаунта Spotify. И проверь подписку: с 2026 года приложения разработчиков работают, только пока у их владельца активен Premium.</p>
       </details>
     </section>
 
@@ -79,6 +79,7 @@
         <div class="card-head"><span class="num">2</span><h2>Собрано: <span id="tracks-count"></span></h2></div>
         <ul class="tracklist" id="tracks-preview"></ul>
         <button class="btn primary" id="btn-match">Найти в Spotify</button>
+        <p class="hint match-note" id="match-note" hidden></p>
         <button class="btn ghost" id="btn-last-result" hidden>Открыть прошлый результат</button>
         <div class="row">
           <button class="btn small" id="btn-copy-list">Скопировать списком</button>
@@ -118,6 +119,7 @@
     <section class="screen" data-screen="review">
       <h1>Проверь результат</h1>
       <p class="lead">Отметь, что добавить. Сомнительные совпадения по умолчанию выключены.</p>
+      <p class="hint review-partial" id="review-partial" hidden></p>
       <div class="tabs" role="tablist">
         <button data-tab="ok" role="tab">Нашлось <span class="pill"></span></button>
         <button data-tab="unsure" role="tab">Под вопросом <span class="pill"></span></button>
@@ -127,6 +129,10 @@
       <ul class="tracklist review" id="review-list"></ul>
 
       <div class="dest card">
+        <label class="choice" id="dest-existing" hidden>
+          <input type="radio" name="dest" value="existing">
+          <span class="choice-body"><b>Дополнить плейлист</b><small id="dest-existing-name"></small></span>
+        </label>
         <label class="choice">
           <input type="radio" name="dest" value="playlist" checked>
           <span class="choice-body"><b>Новый плейлист</b><input id="pl-name" class="inline-input" maxlength="100"></span>
@@ -146,7 +152,7 @@
       <div class="check-anim" aria-hidden="true">
         <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="36"/><path d="M24 41l11 11 21-23"/></svg>
       </div>
-      <h1 class="center">Переезд завершён!</h1>
+      <h1 class="center" id="done-title">Переезд завершён!</h1>
       <p class="lead center" id="done-text"></p>
       <a class="btn primary" id="btn-open-spotify" target="_blank" rel="noopener">Открыть в Spotify</a>
       <button class="btn" id="btn-export-miss">Скачать ненайденные (CSV)</button>
@@ -168,6 +174,7 @@
     <section class="screen" data-screen="apps">
       <h1>Spotify-приложения</h1>
       <p class="lead">Приложение — это твой ключ доступа к Spotify. Аккаунт и музыка от смены приложения не меняются. Удобно, если одно приложение перестало работать или ты удалил его на developer.spotify.com.</p>
+      <p class="apps-lock" id="apps-lock" hidden></p>
       <ul class="apps" id="apps-list"></ul>
       <button class="btn primary" id="btn-add-app">+ Добавить приложение</button>
       <div class="card">

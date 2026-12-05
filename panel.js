@@ -2,14 +2,14 @@
 // Логика живёт в lib/ (Spotify, ВК, сопоставление, перенос), здесь только связка с интерфейсом.
 import * as sp from './lib/spotify.js';
 import * as vk from './lib/vk.js';
-import { matchAll, addToSpotify } from './lib/transfer.js';
+import { matchAll, addToSpotify, pendingTracks, mergeResults, countStatuses, trackKey } from './lib/transfer.js';
 import { SPOTIFY, TRANSFER, DONATE, spotifyLinks, vkMusicUrl } from './lib/config.js';
 import { plural, tracksWord, today, toCSV, toPlainList, sleep, savedTime } from './lib/util.js';
 import {
   $, $$, esc, show, toast, tween, resetNumber, pop, setBusy, shake,
   confetti, download, setRing, resetRing,
 } from './ui/dom.js';
-import { humanError, untilText } from './ui/errors.js';
+import { humanError, untilText, afterText } from './ui/errors.js';
 
 // Открыли panel.html просто в браузере (без расширения)? Включаем демо-режим.
 if (!globalThis.chrome?.storage) await import('./dev/mock.js');
@@ -21,12 +21,13 @@ const LINKS = { dashboard: SPOTIFY.dashboardUrl, donate: DONATE.url };
 const state = {
   clientId: null, // активное Spotify-приложение
   apps: [],       // [{ id, name }] — все добавленные приложения
-  lockUntil: 0,
+  lockUntil: 0,   // до какого времени Spotify ограничил поиск (на аккаунт, не на приложение)
   transfers: 0,   // сколько раз успешно переносили — тихая ссылка на донат появляется после первого
-  donatedAt: 0,   // когда нажимали «Поддержать» — потом благодарим, а не просим   // до какого времени Spotify ограничил поиск (на аккаунт, не на приложение)
+  donatedAt: 0,   // когда нажимали «Поддержать» — потом благодарим, а не просим
   user: null,
   tracks: [],
   results: [],
+  playlist: null, // { id, url, name } — куда уже добавляли из этого списка; дополняем его же
   tab: 'ok',
   vkTab: null,
   collecting: false,
@@ -173,8 +174,37 @@ function renderTracks() {
       <div class="cover">${i + 1}</div>
       <div class="t-main"><div class="t-title">${esc(t.title)}</div><div class="t-sub">${esc(t.artist)}</div></div>
     </li>`).join('') + (n > shown.length ? `<li class="more">и ещё ${tracksWord(n - shown.length)}…</li>` : '');
-  $('#btn-match').textContent = state.user ? 'Найти в Spotify' : 'Подключить Spotify и перенести';
-  $('#btn-last-result').hidden = !state.results.length;
+  renderMatchButton();
+}
+
+// Сколько ещё не искали. Считаем один раз на рендер: на тысячах треков это пара миллисекунд
+function searchState() {
+  const left = state.results.length ? pendingTracks(state.tracks, state.results).length : state.tracks.length;
+  return { left, checked: state.tracks.length - left, partial: state.results.length > 0 && left > 0 };
+}
+
+function renderMatchButton() {
+  const { left, checked, partial } = searchState();
+  const note = $('#match-note');
+  let text = '';
+  if (partial) {
+    $('#btn-match').textContent = state.user ? `Продолжить поиск: ${tracksWord(left)}` : 'Подключить Spotify и продолжить';
+    const wait = lockLeft();
+    text = wait
+      ? `Проверено ${checked} из ${state.tracks.length}. Spotify разрешит продолжить ${afterText(wait)}.`
+      : `Проверено ${checked} из ${state.tracks.length}. Уже найденное искать заново не будем.`;
+  } else {
+    $('#btn-match').textContent = state.user ? 'Найти в Spotify' : 'Подключить Spotify и перенести';
+    // большой список: одна спокойная строка заранее, без цифр, которых Spotify не публикует
+    if (!state.results.length && state.tracks.length >= TRANSFER.bigListHint) {
+      text = 'Spotify ограничивает число запросов. Если поиск прервётся, найденное сохранится и продолжится с того же места.';
+    }
+  }
+  note.textContent = text;
+  note.hidden = !text;
+  const last = $('#btn-last-result');
+  last.hidden = !state.results.length;
+  last.textContent = partial ? 'Открыть найденное' : 'Открыть прошлый результат';
 }
 
 const VK_STATUS = {
@@ -241,7 +271,9 @@ $('#btn-collect').addEventListener('click', async () => {
     } else {
       state.tracks = res.tracks;
       state.results = [];
+      state.playlist = null;
       await local.set({ tracks: res.tracks, results: [] });
+      await local.remove('lastPlaylist');
       const where = res.scope === 'modal' ? ' из открытого плейлиста' : '';
       const note = res.stopped ? ' (остановлено)' : res.idle ? ' — новые треки перестали появляться, сбор остановлен' : '';
       toast(`Собрано${where}: ${tracksWord(res.tracks.length)}${note}`, 'ok');
@@ -312,24 +344,51 @@ async function runMatch() {
     else showCurrent();
   });
 
+  // Поиск прерывался — продолжаем с места остановки. Список проверен целиком — ищем заново,
+  // но помним, что уже добавлено в Spotify.
+  const { partial } = searchState();
+  const prev = partial ? state.results : [];
+  const addedKeys = new Set(state.results.filter((r) => r.added).map(trackKey));
+  const todo = partial ? pendingTracks(state.tracks, prev) : state.tracks;
+  const total = state.tracks.length;
+  const base = total - todo.length;
+  const baseCounts = countStatuses(prev);
+  setRing(base, total);
+  for (const k of ['ok', 'unsure', 'miss']) resetNumber($(`#st-${k}`), baseCounts[k]);
+
+  // Промежуточное сохранение: закрытая панель или вылет не теряют найденное.
+  // Пишем не чаще раза в 10 секунд — на больших списках запись в storage не бесплатна.
+  const fresh = [];
+  let savedAt = Date.now();
+  const saveProgress = () => {
+    savedAt = Date.now();
+    return local.set({ results: mergeResults(state.tracks, prev, fresh) });
+  };
+
   let outcome;
   try {
-    outcome = await matchAll(state.tracks, {
+    outcome = await matchAll(todo, {
       shouldStop: () => state.stop,
       onStart: (track) => { current = track; showCurrent(); },
-      onItem: ({ result, counts, done, total }) => {
-        setRing(done, total);
-        tween($(`#st-${result.status}`), counts[result.status], 250);
+      onItem: ({ result, counts, done }) => {
+        if (addedKeys.has(trackKey(result))) { result.added = true; result.selected = false; }
+        fresh.push(result);
+        setRing(base + done, total);
+        tween($(`#st-${result.status}`), baseCounts[result.status] + counts[result.status], 250);
+        if (Date.now() - savedAt > 10_000) saveProgress();
       },
     });
   } finally {
     sp.setWaitHandler(null);
   }
+  outcome.results = mergeResults(state.tracks, prev, outcome.results);
+  for (const r of outcome.results) if (addedKeys.has(trackKey(r))) { r.added = true; r.selected = false; }
+  outcome.counts = countStatuses(outcome.results);
 
   const { fatal } = outcome;
   if (fatal) {
     const partial = fatal.status === 429 && outcome.results.length;
-    toast(humanError(fatal) + (partial ? ' Уже найденное сохранено.' : ''), 'err');
+    toast(humanError(fatal), 'err');
     if (fatal.status === 429 && fatal.retryAfter) {
       state.lockUntil = Date.now() + fatal.retryAfter * 1000;
       await local.set({ spotifyLockUntil: state.lockUntil });
@@ -337,6 +396,8 @@ async function runMatch() {
     if (fatal.status === 401) state.user = null;
     // лимит Spotify: найденное не теряем, показываем на проверке
     if (!partial) {
+      if (outcome.results.length) await local.set({ results: outcome.results });
+      state.results = outcome.results;
       goHome();
       return;
     }
@@ -344,7 +405,7 @@ async function runMatch() {
 
   state.results = outcome.results;
   await local.set({ results: state.results });
-  if (outcome.stopped) toast(`Остановлено. Проверено: ${tracksWord(state.results.length)}`);
+  if (outcome.stopped) toast(`Остановлено. Проверено ${state.results.length} из ${total}, продолжить можно с главной`);
   const { counts } = outcome;
   state.tab = counts.ok ? 'ok' : counts.unsure ? 'unsure' : 'miss';
   $('#pl-name').value ||= TRANSFER.playlistName();
@@ -359,7 +420,8 @@ $('#btn-stop-match').addEventListener('click', () => {
 
 // ================= проверка =================
 
-const isPicked = (r) => r.selected && r.match;
+// added — уже отправлен в Spotify раньше (поиск продолжали частями): второй раз не добавляем
+const isPicked = (r) => r.selected && r.match && !r.added;
 
 function groups() {
   const g = { ok: [], unsure: [], miss: [] };
@@ -369,9 +431,11 @@ function groups() {
 
 function itemHtml(r, ri, k) {
   const m = r.match;
-  const chk = m
-    ? `<label class="chk" title="Добавить"><input type="checkbox" data-ri="${ri}" ${r.selected ? 'checked' : ''}><span></span></label>`
-    : '';
+  const chk = r.added
+    ? '<span class="added-mark" title="Уже добавлен в Spotify" aria-label="Уже добавлен">✓</span>'
+    : m
+      ? `<label class="chk" title="Добавить"><input type="checkbox" data-ri="${ri}" ${r.selected ? 'checked' : ''}><span></span></label>`
+      : '';
   const cover = m?.image
     ? `<img class="cover" src="${esc(m.image)}" alt="" loading="lazy">`
     : '<div class="cover">?</div>';
@@ -379,7 +443,7 @@ function itemHtml(r, ri, k) {
     ? `<span class="arrow">→</span> <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.name)}</a> · ${esc(m.artists)}`
     : `<a href="${esc(spotifyLinks.search(`${r.artist} ${r.title}`))}" target="_blank" rel="noopener">Поискать в Spotify вручную ↗</a>`;
   const score = m && r.status === 'unsure' ? `<span class="score">${Math.round(r.score * 100)}%</span>` : '';
-  return `<li style="--i:${Math.min(k, 20)}">${chk}${cover}
+  return `<li style="--i:${Math.min(k, 20)}"${r.added ? ' class="added"' : ''}>${chk}${cover}
     <div class="t-main"><div class="t-title">${esc(r.artist)} — ${esc(r.title)}</div><div class="t-sub">${sub}</div></div>${score}</li>`;
 }
 
@@ -399,10 +463,35 @@ function renderReview() {
   $('#review-list').innerHTML = idx.length
     ? idx.map((ri, k) => itemHtml(state.results[ri], ri, k)).join('')
     : `<li class="empty">${EMPTY[state.tab]}</li>`;
-  $('#list-tools').innerHTML = idx.length && state.tab !== 'miss'
+  $('#list-tools').innerHTML = idx.some((ri) => !state.results[ri].added) && state.tab !== 'miss'
     ? '<button data-all="1">Выбрать все</button><button data-all="0">Снять все</button>'
     : '';
+  // поиск прерван: одна строка о том, что остальное подтянется позже
+  const { left, partial } = searchState();
+  const note = $('#review-partial');
+  note.hidden = !partial;
+  if (partial) {
+    const wait = lockLeft();
+    note.textContent = `Ещё не проверено: ${tracksWord(left)}. ` + (wait
+      ? `Продолжить можно ${afterText(wait)}, а найденное — добавить уже сейчас.`
+      : 'Поиск можно продолжить с главной, а найденное — добавить уже сейчас.');
+  }
+  renderDest();
   updateAddCount();
+}
+
+// Если часть уже добавлена в плейлист, по умолчанию дополняем его, а не создаём второй
+function renderDest() {
+  const pl = state.playlist;
+  const row = $('#dest-existing');
+  row.hidden = !pl;
+  if (pl) {
+    $('#dest-existing-name').textContent = `«${pl.name}»`;
+    if (!row.dataset.shown) { $('input[name="dest"][value="existing"]').checked = true; row.dataset.shown = '1'; }
+  } else {
+    delete row.dataset.shown;
+    if ($('input[name="dest"][value="existing"]').checked) $('input[name="dest"][value="playlist"]').checked = true;
+  }
 }
 
 function updateAddCount() {
@@ -437,7 +526,10 @@ $('#review-list').addEventListener('change', (e) => {
 $('#list-tools').addEventListener('click', (e) => {
   const b = e.target.closest('[data-all]');
   if (!b) return;
-  for (const ri of groups()[state.tab]) if (state.results[ri].match) state.results[ri].selected = b.dataset.all === '1';
+  for (const ri of groups()[state.tab]) {
+    const r = state.results[ri];
+    if (r.match && !r.added) r.selected = b.dataset.all === '1';
+  }
   renderReview();
   persistResults();
 });
@@ -450,14 +542,15 @@ $('#btn-add').addEventListener('click', async () => {
   const uris = state.results.filter(isPicked).map((r) => r.match.uri);
   if (!uris.length) return;
   const dest = $('input[name="dest"]:checked').value;
-  const name = $('#pl-name').value.trim() || TRANSFER.playlistName();
+  const name = dest === 'existing' ? state.playlist.name : ($('#pl-name').value.trim() || TRANSFER.playlistName());
 
   resetProgress('Добавляем в Spotify', false);
   show('progress');
   try {
-    const { added, url } = await addToSpotify(uris, {
+    const { added, url, playlist } = await addToSpotify(uris, {
       dest,
       name,
+      playlist: state.playlist,
       isPublic: $('#pl-public').checked,
       onStage: (text) => { $('#progress-now').textContent = text; },
       onProgress: (n, total) => {
@@ -466,23 +559,36 @@ $('#btn-add').addEventListener('click', async () => {
       },
     });
 
-    const missed = state.results.filter((r) => !isPicked(r)).length;
-    const where = dest === 'playlist' ? `в плейлисте «${esc(name)}»` : 'в «Любимых треках»';
-    $('#done-text').innerHTML = `<b>${tracksWord(added)}</b> теперь ${where}.` +
-      (missed ? ` Не перенесено: ${missed}. Их можно скачать списком и поискать вручную.` : ' Перенесено всё!');
-    $('#btn-export-miss').hidden = !missed;
-    state.transfers++;
-    local.set({ transfers: state.transfers });
-    $('#donate-stat').hidden = added < 20;
-    $('#donate-saved').textContent = savedTime(added);
-    $('#donate-text').innerHTML = added >= 20
-      ? `Примерно столько ушло бы на перенос ${tracksWord(added)} вручную. «Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.`
-      : '«Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.';
-    renderDonate('done');
+    // Отмечаем добавленное: при продолжении поиска оно не уйдёт в Spotify второй раз
+    for (const r of state.results) if (isPicked(r)) { r.added = true; r.selected = false; }
+    if (playlist) state.playlist = playlist;
+    await local.set({ results: state.results, lastPlaylist: state.playlist });
+
+    const missed = state.results.filter((r) => !r.added).length;
+    const { left } = searchState();
+    const where = dest === 'liked' ? 'в «Любимых треках»' : `в плейлисте «${esc(name)}»`;
+    $('#done-title').textContent = left ? 'Часть перенесена' : 'Переезд завершён!';
+    $('#done-text').innerHTML = `<b>${tracksWord(added)}</b> теперь ${where}.` + (left
+      ? ` Ещё ${tracksWord(left)} не проверено: продолжи поиск с главной` + (dest === 'liked' ? '.' : ', новые треки допишутся в этот же плейлист.')
+      : missed ? ` Не перенесено: ${missed}. Их можно скачать списком и поискать вручную.` : ' Перенесено всё!');
+    $('#btn-export-miss').hidden = !missed || left > 0;
+    // Промежуточный шаг — без поздравлений и просьб о поддержке: они уместны, когда переезд закончен
+    const total = state.results.filter((r) => r.added).length;
+    $('[data-screen="done"] .donate').hidden = !DONATE.url || left > 0;
+    if (!left) {
+      state.transfers++;
+      local.set({ transfers: state.transfers });
+      $('#donate-stat').hidden = total < 20;
+      $('#donate-saved').textContent = savedTime(total);
+      $('#donate-text').innerHTML = total >= 20
+        ? `Примерно столько ушло бы на перенос ${tracksWord(total)} вручную. «Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.`
+        : '«Переезд» бесплатный и без рекламы. Если он пригодился, можно поддержать автора.';
+      renderDonate('done');
+    }
     $('#btn-open-spotify').href = url;
     await sleep(350);
     show('done');
-    confetti();
+    if (!left) confetti();
   } catch (e) {
     toast(humanError(e), 'err');
     show('review');
@@ -490,7 +596,7 @@ $('#btn-add').addEventListener('click', async () => {
 });
 
 $('#btn-export-miss').addEventListener('click', () => {
-  download(`not-transferred-${today()}.csv`, toCSV(state.results.filter((r) => !isPicked(r))));
+  download(`not-transferred-${today()}.csv`, toCSV(state.results.filter((r) => !r.added && !isPicked(r))));
 });
 $('#btn-done-home').addEventListener('click', goHome);
 
@@ -505,8 +611,9 @@ $('#btn-settings').addEventListener('click', () => {
 $('#btn-open-apps').addEventListener('click', openApps);
 
 // ================= Spotify-приложения =================
-// Каждое приложение — свой Client ID со своими лимитами. Аккаунт Spotify один,
-// но вход выдаётся конкретному приложению: при смене входим заново.
+// Каждое приложение — свой Client ID. Квоты Spotify считает по аккаунту разработчика,
+// а не по Client ID, поэтому лимит поиска общий для всех приложений.
+// Вход выдаётся конкретному приложению: при смене входим заново.
 
 function appName(id) {
   return state.apps.find((a) => a.id === id)?.name || (id ? `…${id.slice(-4)}` : '');
@@ -537,7 +644,7 @@ function openSetup() {
   const adding = state.apps.length > 0;
   $('#setup-title').textContent = adding ? 'Новое Spotify-приложение' : 'Подключим Spotify';
   $('#setup-lead').textContent = adding
-    ? 'Создай ещё одно приложение — у него свои лимиты. Аккаунт Spotify тот же, Redirect URI тоже.'
+    ? 'Пригодится, если прежнее приложение удалено или перестало пускать. Лимиты поиска у всех твоих приложений общие. Аккаунт Spotify тот же, Redirect URI тоже.'
     : 'Это нужно один раз и займёт пару минут. Расширение работает на твоём собственном ключе Spotify: без серверов и без общих лимитов.';
   $('#btn-skip').hidden = adding;
   $('#client-id').value = '';
@@ -551,9 +658,15 @@ function openSetup() {
 
 function renderApps() {
   const list = $('#apps-list');
+  const left = lockLeft();
+  $('#apps-lock').hidden = !left;
+  if (left) {
+    $('#apps-lock').innerHTML = `<b>Поиск ограничен Spotify ${untilText(left)}.</b> Ограничение общее для всех твоих приложений: Spotify считает лимиты по аккаунту, а не по Client ID. Смена приложения его не снимет, войти при этом можно.`;
+  }
   list.innerHTML = state.apps.map((a) => {
     const active = a.id === state.clientId;
-    const status = active && state.user ? '<span class="ok">вход выполнен</span>' : active ? 'нужно войти' : 'готово к работе';
+    const status = left ? '<span class="err">поиск ограничен</span>'
+      : active && state.user ? '<span class="ok">вход выполнен</span>' : active ? 'нужно войти' : 'можно включить';
     const action = active
       ? (state.user ? '<span class="app-badge">Активно</span>' : `<button class="btn small primary" data-use="${a.id}">Войти</button>`)
       : `<button class="btn small" data-use="${a.id}">Включить</button>`;
@@ -599,7 +712,8 @@ $('#btn-logout').addEventListener('click', async () => {
 async function clearTracks() {
   state.tracks = [];
   state.results = [];
-  await local.remove(['tracks', 'results']);
+  state.playlist = null;
+  await local.remove(['tracks', 'results', 'lastPlaylist']);
   toast('Список очищен — открой нужную страницу и собери заново');
   goHome();
 }
@@ -637,7 +751,7 @@ async function init() {
   $('#redirect-uri-2').textContent = uri;
 
   local.remove(['rateLimit', 'spotifyLock']); // старые записи блокировки могли быть приписаны не тому приложению
-  const saved = await local.get(['clientId', 'apps', 'spotifyLocks', 'spotifyLockUntil', 'tracks', 'results', 'exportOnly', 'transfers', 'donatedAt']);
+  const saved = await local.get(['clientId', 'apps', 'spotifyLocks', 'spotifyLockUntil', 'tracks', 'results', 'lastPlaylist', 'exportOnly', 'transfers', 'donatedAt']);
   state.transfers = saved.transfers || 0;
   state.donatedAt = saved.donatedAt || 0;
   state.clientId = saved.clientId || null;
@@ -652,6 +766,7 @@ async function init() {
   }
   state.tracks = saved.tracks || [];
   state.results = saved.results || [];
+  state.playlist = saved.lastPlaylist || null;
   sp.configure(state.clientId);
 
   if (!state.clientId && !saved.exportOnly) { openSetup(); return; }

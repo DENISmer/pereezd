@@ -36,8 +36,9 @@ export function tween(el, to, dur = 450) {
   cancelAnimationFrame(el._raf);
   if (reduceMotion || from === to) { el.textContent = to; return; }
   const t0 = performance.now();
-  const step = (now) => {
-    const k = Math.min(1, (now - t0) / dur);
+  const step = () => {
+    // время берём сами: отметка кадра из requestAnimationFrame бывает раньше t0
+    const k = Math.min(1, (performance.now() - t0) / dur);
     el.textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
     if (k < 1) el._raf = requestAnimationFrame(step);
   };

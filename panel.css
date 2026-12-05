@@ -221,6 +221,13 @@ a:hover { text-decoration: underline; }
 .app-main small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .app-main small .err { color: var(--err); }
 .app-main small .ok { color: var(--sp); }
+/* продолжение поиска: тихие строки без своего цвета */
+.hint.match-note { margin: 8px 2px 0; min-height: 0; line-height: 1.45; }
+.hint.review-partial { margin: -6px 0 16px; min-height: 0; line-height: 1.45; font-size: 13px; }
+.added-mark { width: 22px; flex: none; text-align: center; color: var(--muted); font-size: 13px; }
+.tracklist li.added > :not(.added-mark) { opacity: 0.5; }
+.apps-lock { margin: 0 0 12px; padding: 12px 14px; border: 1px solid rgba(255, 92, 108, 0.35); border-radius: 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.apps-lock b { color: var(--err); font-weight: 600; }
 .app .btn { width: auto; margin: 0; flex: none; }
 .app-badge { flex: none; font-size: 11.5px; font-weight: 700; color: var(--ink); background: var(--sp); border-radius: 20px; padding: 3px 9px; }
 .app-del {

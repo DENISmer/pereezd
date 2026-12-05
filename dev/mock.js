@@ -3,6 +3,11 @@
 // без ВК и Spotify:  npx serve .  или  python3 -m http.server  → /panel.html
 // В ZIP для Chrome Web Store эта папка не попадает (scripts/pack.sh).
 
+import { TRANSFER } from '../lib/config.js';
+
+// в демо не нужно беречь квоту Spotify — ищем быстро
+TRANSFER.minRequestGapMs = 20;
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY = 'pereezd-demo';
 const mem = JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -56,6 +61,16 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json' },
 });
 
+// Сценарии для проверки руками (в консоли страницы, потом перезагрузить):
+//   localStorage['pereezd-demo-limit'] = 40   — после 40 поисков Spotify «ограничит» поиск на сутки
+//   localStorage['pereezd-demo-size'] = 2000  — «собрать» столько треков (большая коллекция)
+let searches = 0;
+const demoLimit = Number(localStorage.getItem('pereezd-demo-limit')) || 0;
+const demoSize = Number(localStorage.getItem('pereezd-demo-size')) || 0;
+const tracksForDemo = () => (demoSize
+  ? Array.from({ length: demoSize }, (_, i) => ({ ...SAMPLE[i % SAMPLE.length], title: `${SAMPLE[i % SAMPLE.length].title}${i >= SAMPLE.length ? ` ${Math.floor(i / SAMPLE.length) + 1}` : ''}` }))
+  : SAMPLE);
+
 const realFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
@@ -63,7 +78,15 @@ globalThis.fetch = async (input, init = {}) => {
   await sleep(60 + Math.random() * 140);
   if (url.pathname === '/api/token') return json({ access_token: 'demo', refresh_token: 'demo', expires_in: 3600 });
   if (url.pathname === '/v1/me') return json({ id: 'demo', display_name: 'Демо-пользователь', images: [] });
-  if (url.pathname === '/v1/search') return json({ tracks: { items: fakeSearch(url.searchParams.get('q') || '') } });
+  if (url.pathname === '/v1/search') {
+    globalThis.__demoSearches = ++searches;
+    if (demoLimit && searches > demoLimit) {
+      return new Response(JSON.stringify({ error: { status: 429, message: 'API rate limit exceeded' } }), {
+        status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '72000' },
+      });
+    }
+    return json({ tracks: { items: fakeSearch(url.searchParams.get('q') || '') } });
+  }
   if (url.pathname === '/v1/me/playlists') return json({ id: 'demo-playlist', external_urls: { spotify: 'https://open.spotify.com/' } }, 201);
   return json({ snapshot_id: 'demo' });
 };
@@ -97,11 +120,14 @@ globalThis.chrome = {
       if (msg.type === 'pereezd:collect') {
         stopCollect = false;
         const out = [];
-        for (const t of SAMPLE) {
+        const all = tracksForDemo();
+        for (let i = 0; i < all.length; i++) {
           if (stopCollect) break;
-          out.push(t);
-          listeners.forEach((f) => f({ type: 'pereezd:progress', count: out.length, scope: 'page' }));
-          await sleep(70);
+          out.push(all[i]);
+          if (i % Math.ceil(all.length / 30) === 0 || i === all.length - 1) {
+            listeners.forEach((f) => f({ type: 'pereezd:progress', count: out.length, scope: 'page' }));
+            await sleep(70);
+          }
         }
         return { ok: true, tracks: out, scope: 'page', stopped: stopCollect };
       }
