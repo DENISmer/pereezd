@@ -303,6 +303,15 @@ a:hover { text-decoration: underline; }
 .toggle input:checked + .switch { background: var(--sp); }
 .toggle input:checked + .switch::after { transform: translateX(14px); background: var(--ink); }
 
+/* ---------- донат ---------- */
+.donate { text-align: center; margin-top: 18px; padding: 14px 16px 6px; border-color: rgba(241, 95, 44, 0.3);
+  background: linear-gradient(160deg, rgba(241, 95, 44, 0.1), rgba(255, 255, 255, 0.03)); }
+.donate p { margin: 0; color: var(--muted); font-size: 13px; }
+.donate p b { color: var(--text); }
+.btn.donate-btn { color: #ffe3d6; background: rgba(241, 95, 44, 0.22); box-shadow: inset 0 0 0 1px rgba(241, 95, 44, 0.5); }
+.btn.donate-btn:hover { color: #fff; background: rgba(241, 95, 44, 0.36); }
+.btn.donate-link:hover { color: #ffb08f; }
+
 /* ---------- готово ---------- */
 .check-anim { width: 96px; height: 96px; margin: 26px auto 4px; }
 .check-anim svg { width: 100%; height: 100%; }

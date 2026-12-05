@@ -3,7 +3,7 @@
 import * as sp from './lib/spotify.js';
 import * as vk from './lib/vk.js';
 import { matchAll, addToSpotify } from './lib/transfer.js';
-import { SPOTIFY, TRANSFER, spotifyLinks, vkMusicUrl } from './lib/config.js';
+import { SPOTIFY, TRANSFER, DONATE, spotifyLinks, vkMusicUrl } from './lib/config.js';
 import { plural, tracksWord, today, toCSV, toPlainList, sleep } from './lib/util.js';
 import {
   $, $$, esc, show, toast, tween, resetNumber, pop, setBusy, shake,
@@ -16,7 +16,7 @@ if (!globalThis.chrome?.storage) await import('./dev/mock.js');
 
 const local = chrome.storage.local;
 const CLIENT_RE = /^[0-9a-f]{32}$/i;
-const LINKS = { dashboard: SPOTIFY.dashboardUrl };
+const LINKS = { dashboard: SPOTIFY.dashboardUrl, donate: DONATE.url };
 
 const state = {
   clientId: null,
@@ -391,6 +391,7 @@ $('#btn-add').addEventListener('click', async () => {
     $('#done-text').innerHTML = `<b>${tracksWord(added)}</b> теперь ${where}.` +
       (missed ? ` Не перенесено: ${missed}. Их можно скачать списком и поискать вручную.` : ' Перенесено всё!');
     $('#btn-export-miss').hidden = !missed;
+    $('#donate-text').innerHTML = `Перенесено <b>${tracksWord(added)}</b>. «Переезд» бесплатный и без рекламы — если он сэкономил тебе время, можно поддержать автора на ${esc(DONATE.service)}.`;
     $('#btn-open-spotify').href = url;
     await sleep(350);
     show('done');
@@ -451,6 +452,7 @@ $('#btn-settings-back').addEventListener('click', () => show('home'));
 
 async function init() {
   for (const a of $$('[data-link]')) a.href = LINKS[a.dataset.link];
+  for (const el of $$('[data-donate]')) el.hidden = !DONATE.url;
   const uri = sp.redirectUri();
   $('#redirect-uri').textContent = uri;
   $('#redirect-uri-2').textContent = uri;
