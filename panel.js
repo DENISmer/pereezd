@@ -120,7 +120,9 @@ document.addEventListener('click', (e) => {
   state.donatedAt = Date.now();
   local.set({ donatedAt: state.donatedAt });
   // на экране «Готово» сразу меняем просьбу на «спасибо»
-  if ($('.screen.active')?.dataset.screen === 'done') {
+  if ($('.screen.active')?.dataset.screen === 'done' && !$('#done-donate').hidden) {
+    setTimeout(() => { $('#done-donate').hidden = true; }, 400);
+  } else if ($('.screen.active')?.dataset.screen === 'done') {
     setTimeout(() => { renderDonate('done'); pop($('#donate-thanks')); }, 400);
   }
 });
@@ -575,6 +577,8 @@ $('#btn-add').addEventListener('click', async () => {
     // Промежуточный шаг — без поздравлений и просьб о поддержке: они уместны, когда переезд закончен
     const total = state.results.filter((r) => r.added).length;
     $('[data-screen="done"] .donate').hidden = !DONATE.url || left > 0;
+    // Промежуточный итог — только тихая строчка внизу, и лишь когда перенесено заметно много
+    $('#done-donate').hidden = !DONATE.url || !left || total < 20 || recentlyDonated();
     if (!left) {
       state.transfers++;
       local.set({ transfers: state.transfers });
