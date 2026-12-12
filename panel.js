@@ -22,7 +22,7 @@ const state = {
   clientId: null, // активное Spotify-приложение
   apps: [],       // [{ id, name }] — все добавленные приложения
   lockUntil: 0,   // до какого времени Spotify ограничил поиск (на аккаунт, не на приложение)
-  transfers: 0,   // сколько раз успешно переносили — тихая ссылка на донат появляется после первого
+  transfers: 0,   // сколько раз успешно переносили
   donatedAt: 0,   // когда нажимали «Поддержать» — потом благодарим, а не просим
   user: null,
   tracks: [],
@@ -106,9 +106,26 @@ async function connect(btn) {
 const DONATE_QUIET_DAYS = 60;
 const recentlyDonated = () => Date.now() - state.donatedAt < DONATE_QUIET_DAYS * 86_400_000;
 
+// Логика просьб о поддержке:
+// • сердечко в шапке главной — всегда, тихо; после доната закрашено и говорит «спасибо»;
+// • строка внизу главной — только когда «Переезд» уже принёс пользу (что-то перенесено);
+//   пока Spotify не пускает дальше, текст про ожидание — человеку всё равно некуда спешить;
+// • во время долгого поиска, на «Часть перенесена» и «Переезд завершён» — свои места (см. ниже);
+// • до первой пользы и в момент решений (настройка, проверка результата) не просим;
+// • после нажатия «Поддержать» 60 дней не просим, только благодарим.
 function renderDonate(screen) {
   if (!DONATE.url) return;
-  if (screen === 'home') $('#home-donate').hidden = state.transfers === 0;
+  const thanked = recentlyDonated();
+  const heart = $('#btn-top-donate');
+  heart.classList.toggle('thanked', thanked);
+  heart.title = heart.ariaLabel = thanked ? 'Спасибо за поддержку!' : 'Поддержать проект';
+  if (screen === 'home') {
+    const helped = state.transfers > 0 || state.results.some((r) => r.added);
+    $('#home-donate').hidden = thanked || !helped;
+    $('#home-donate-text').textContent = lockLeft() && searchState().partial
+      ? 'Пока ждём Spotify: «Переезд» делается в свободное время'
+      : 'Бесплатно, без рекламы и с открытым кодом';
+  }
   if (screen === 'done') {
     $('#donate-ask').hidden = recentlyDonated();
     $('#donate-thanks').hidden = !recentlyDonated();
@@ -119,6 +136,7 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('a[data-link="donate"]')) return;
   state.donatedAt = Date.now();
   local.set({ donatedAt: state.donatedAt });
+  renderDonate('home');
   // на экране «Готово» сразу меняем просьбу на «спасибо»
   if ($('.screen.active')?.dataset.screen === 'done' && !$('#done-donate').hidden) {
     setTimeout(() => { $('#done-donate').hidden = true; }, 400);
@@ -186,6 +204,7 @@ function searchState() {
 }
 
 function renderMatchButton() {
+  renderDonate('home');
   const { left, checked, partial } = searchState();
   const note = $('#match-note');
   let text = '';

@@ -15,6 +15,9 @@ export function show(name) {
     if (on) [...s.children].forEach((c, i) => c.style.setProperty('--d', i));
   }
   $('#btn-settings').hidden = name !== 'home';
+  // сердечко «Поддержать» — рядом с настройками, только на главной и если ссылка задана
+  const heart = $('#btn-top-donate');
+  if (heart) heart.hidden = name !== 'home' || !heart.getAttribute('href');
   // «Назад» сверху — там, откуда есть куда вернуться (не во время поиска)
   $('#btn-top-back').hidden = !['review', 'done', 'settings', 'apps'].includes(name);
   window.scrollTo({ top: 0 });

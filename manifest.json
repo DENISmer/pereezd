@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Переезд: VK → Spotify",
   "short_name": "Переезд",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Переносит твои аудиозаписи и плейлисты из ВКонтакте в Spotify. Без серверов: всё работает в твоём браузере.",
   "icons": {
     "16": "icons/icon16.png",
